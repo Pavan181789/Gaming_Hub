@@ -1,17 +1,9 @@
-# Admin Side (Separate Repo: [shopAdmin](https://github.com/itfeelsharsh/shopAdmin)):
- (made with React + Firebase no server deployment required, can-be hosted on CloudFlare pages, Vercel, Netlify, Firebase Hosting Etc.)
-
-# KamiKoto - Stationery E-Commerce Web App
-
-Welcome to KamiKoto, a beautifully crafted e-commerce platform offering a seamless shopping experience for stationery. This project is built using **React.js** and **Firebase**, delivering a delightful UI/UX and mobile-friendly experience for all users.
-
-## 📸 Application Screenshots
-
-<div align="center">
+# Gaming Hub - React + Firebase Web App
+ 
+ Welcome to Gaming Hub, a modern React + Firebase application. It delivers a smooth, responsive UI/UX with authentication, state management, and a production-ready setup for deployment on Cloudflare Pages (or similar platforms).
   
-### 🏠 Main Application Preview
-  
-<img src="screenshots/1.png" alt="KamiKoto Home Page - Main Landing Page" width="100%" style="max-width: 900px; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); margin: 20px 0;">
+  ## 📸 Application Screenshots
+<img src="screenshots/1.png" alt="Gaming Hub Home Page - Main Landing Page" width="100%" style="max-width: 900px; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); margin: 20px 0;">
 
 ---
 
@@ -119,27 +111,24 @@ Welcome to KamiKoto, a beautifully crafted e-commerce platform offering a seamle
 
 ### 🎯 Key Highlights Visible in Screenshots:
 - **🎨 Modern UI/UX Design** - Clean, professional interface with smooth animations
-- **📱 Fully Responsive** - Seamless experience across desktop, tablet, and mobile
 - **🔒 Secure Authentication** - Multiple sign-in options including Google & GitHub
 - **🛍️ Complete E-commerce Flow** - From browsing to checkout and order management
 - **⚡ Fast Performance** - Optimized loading and smooth user interactions
 - **💎 Professional Quality** - Production-ready application with attention to detail
 
-<p align="center">
-  <em>💡 Click on any screenshot above to view it in full size</em>
-</p>
+   <p align="center">
+     <em>💡 Click on any screenshot above to view it in full size</em>
+   </p>
 
-</div>
+  </div>
 
-**Live Demo:** [kamikoto.pages.dev](https://kamikoto.pages.dev)
+  **Repository:** https://github.com/Pavan181789/Gaming_Hub
 
----
+  ---
 
 ## 🌟 Features
 
 ### User Side:
-
-- **Sign In / Sign Up:** Create a new account or log in using email/password.
 - **Google / GitHub Authentication:** Sign in quickly using Google or GitHub accounts.
 - **Password Reset:** Securely reset forgotten passwords.
 - **User Profile Setup:** Update personal information (Profile Picture, Email, Phone, Address).
@@ -167,8 +156,8 @@ Welcome to KamiKoto, a beautifully crafted e-commerce platform offering a seamle
 1. **Clone the Repository**
 
    ```bash
-   git clone https://github.com/itfeelsharsh/kamikoto.git
-   cd kamikoto
+   git clone https://github.com/Pavan181789/Gaming_Hub.git
+   cd Gaming_Hub
    ```
 
 2. **Install Dependencies**
@@ -184,7 +173,7 @@ Welcome to KamiKoto, a beautifully crafted e-commerce platform offering a seamle
    ```
 
 4. **Firebase Configuration:**
-   - Add your Firebase project configuration in `firebase.js`.
+   - Add your Firebase project configuration in `src/firebase/config.js`.
    - Set up Firestore Database and Authentication in [Firebase Console](https://console.firebase.google.com).
    - Update Firestore security rules accordingly.
 
