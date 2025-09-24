@@ -18,6 +18,14 @@ const cartSlice = createSlice({
   initialState,
   reducers: {
     /**
+     * Replace the entire cart items array (used for hydration from Firestore)
+     * @param {Object} state
+     * @param {Object} action - Action with items array
+     */
+    setCartItems(state, action) {
+      state.items = Array.isArray(action.payload) ? action.payload : [];
+    },
+    /**
      * Add an item to the cart or increase its quantity if already present
      * @param {Object} state - Current cart state
      * @param {Object} action - Action with productId and quantity
@@ -94,6 +102,7 @@ const cartSlice = createSlice({
 });
 
 export const { 
+  setCartItems,
   addToCart, 
   removeFromCart, 
   updateQuantity, 

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { db } from '../firebase/config';
 import { doc, getDoc, collection, query, where, getDocs, limit } from 'firebase/firestore';
 import { useParams, Link } from 'react-router-dom';
@@ -27,11 +27,46 @@ function ProductView() {
   const [activeImage, setActiveImage] = useState(null);
   const [similarProducts, setSimilarProducts] = useState([]);
   const [loadingSimilar, setLoadingSimilar] = useState(true);
+  const [selectedCompareId, setSelectedCompareId] = useState("");
+  const [compareProduct, setCompareProduct] = useState(null);
   const [showDescription, setShowDescription] = useState(false);
   const [showAdditionalInfo, setShowAdditionalInfo] = useState(false);
   const [showWarrantyInfo, setShowWarrantyInfo] = useState(false);
   const dispatch = useDispatch();
   const user = useSelector((state) => state.user?.currentUser);
+
+  // Build a robust images array from various possible fields
+  const images = useMemo(() => {
+    const list = [];
+    if (!product) return list;
+    // Common single fields
+    [product.image, product.thumbnail, product.image1].forEach((u) => u && list.push(u));
+    // Additional known fields
+    [product.image2, product.image3, product.image4, product.image5].forEach((u) => u && list.push(u));
+    // Array fields possibly used by Firestore docs
+    const arrayFields = ['images', 'thumbnails', 'gallery', 'photos', 'media'];
+    arrayFields.forEach((key) => {
+      const v = product[key];
+      if (Array.isArray(v)) {
+        v.forEach((u) => u && list.push(u));
+      }
+    });
+    // Deduplicate while preserving order
+    const seen = new Set();
+    return list.filter((u) => {
+      if (seen.has(u)) return false;
+      seen.add(u);
+      return true;
+    });
+  }, [product]);
+
+  // Ensure active image is set from images array whenever product changes
+  useEffect(() => {
+    if (!product) return;
+    if (!activeImage || !images.includes(activeImage)) {
+      setActiveImage(images[0] || product.image || null);
+    }
+  }, [product, images, activeImage]);
 
   useEffect(() => {
     /**
@@ -44,27 +79,88 @@ function ProductView() {
       }
     };
 
+    const normalizeType = (t) => {
+      const s = (t || '').toString().trim().toLowerCase();
+      if (s === 'mouses' || s === 'mouse') return 'Mice';
+      if (s === 'mice') return 'Mice';
+      if (s === 'keyboard' || s === 'keyboards') return 'Keyboards';
+      if (s === 'mousepad' || s === 'mousepads') return 'MousePads';
+      return t || '';
+    };
+
+    const mapLegacyDoc = (snap, typeOverride = '') => {
+      const d = snap.data() || {};
+      return {
+        id: `legacy_${snap.id}`,
+        name: d.Name || d.name || '',
+        description: d.Description || d.description || '',
+        brand: d.Brand || d.brand || '',
+        price: d.Cost !== undefined ? parseFloat(d.Cost) : (d.price !== undefined ? parseFloat(d.price) : 0),
+        image: d.thumbnail || d.image || '',
+        stock: d.stock !== undefined ? parseInt(d.stock, 10) : 0,
+        mrp: d.MRP !== undefined ? parseFloat(d.MRP) : (d.mrp !== undefined ? parseFloat(d.mrp) : null),
+        type: normalizeType(d.category || typeOverride)
+      };
+    };
+
     const fetchProduct = async () => {
       try {
-        // With the new system, the URL parameter is directly the document ID
+        // Try unified products collection first
         const docRef = doc(db, "products", id);
         const docSnap = await getDoc(docRef);
-        
         if (docSnap.exists()) {
           const productData = { id: docSnap.id, ...docSnap.data() };
           setProduct(productData);
           setActiveImage(productData.image);
-          
-          // After fetching the product, fetch similar products
           await fetchSimilarProducts(productData);
-          
-          // Signal that the page is ready for prerendering
           signalPrerender();
-        } else {
-          toast.error("Product not found!");
-          // Even in error state, signal prerender to avoid timeout
-          signalPrerender();
+          return;
         }
+
+        // Fallback: legacy item (id may start with legacy_)
+        const originalId = id.startsWith('legacy_') ? id.replace('legacy_', '') : id;
+        const legacyCollections = [
+          { name: 'Mouses', type: 'Mice' },
+          { name: 'KeyBoards', type: 'Keyboards' },
+          { name: 'MousePads', type: 'MousePads' }
+        ];
+        for (const col of legacyCollections) {
+          try {
+            const snap = await getDoc(doc(db, col.name, originalId));
+            if (snap.exists()) {
+              const mapped = mapLegacyDoc(snap, col.type);
+              // Preserve the route id to keep navigation consistent
+              const productData = { ...mapped, id };
+              setProduct(productData);
+              setActiveImage(productData.image);
+              await fetchSimilarProducts(productData);
+              signalPrerender();
+              return;
+            }
+          } catch (e) {
+            // Continue trying other collections
+            console.error(`Error checking legacy ${col.name}:`, e);
+          }
+        }
+
+        // Fallback: capitalized 'Products' collection
+        try {
+          const altSnap = await getDoc(doc(db, 'Products', originalId));
+          if (altSnap.exists()) {
+            const mapped = mapLegacyDoc(altSnap); // map Name/Cost/category etc.
+            const productData = { ...mapped, id: altSnap.id, _source: 'Products' };
+            setProduct(productData);
+            setActiveImage(productData.image);
+            await fetchSimilarProducts(productData);
+            signalPrerender();
+            return;
+          }
+        } catch (e) {
+          console.warn("Error reading from capitalized 'Products' collection:", e);
+        }
+
+        toast.error("Product not found!");
+        signalPrerender();
       } catch (error) {
         console.error("Error fetching product:", error);
         toast.error("An error occurred while fetching the product.");
@@ -82,22 +178,46 @@ function ProductView() {
     const fetchSimilarProducts = async (currentProduct) => {
       try {
         setLoadingSimilar(true);
-        
-        // Query products with the same category/type
-        const productsRef = collection(db, "products");
-        const typeQuery = query(
-          productsRef, 
-          where("type", "==", currentProduct.type),
-          limit(5)
-        );
-        
-        const querySnapshot = await getDocs(typeQuery);
-        const similarProductsData = querySnapshot.docs
-          .map(doc => ({ id: doc.id, ...doc.data() }))
-          // Filter out the current product using the correct ID
-          .filter(prod => prod.id !== currentProduct.id);
-          
-        setSimilarProducts(similarProductsData);
+        // If it's a unified product from lowercase products, query products collection
+        if (!currentProduct.id.startsWith('legacy_') && currentProduct._source !== 'Products') {
+          const productsRef = collection(db, "products");
+          const typeQuery = query(
+            productsRef,
+            where("type", "==", currentProduct.type),
+            limit(5)
+          );
+          const querySnapshot = await getDocs(typeQuery);
+          const similarProductsData = querySnapshot.docs
+            .map(doc => ({ id: doc.id, ...doc.data() }))
+            .filter(prod => prod.id !== currentProduct.id);
+          setSimilarProducts(similarProductsData);
+          return;
+        }
+
+        // Legacy product: fetch from corresponding legacy collection
+        const type = normalizeType(currentProduct.type);
+        if (currentProduct.id.startsWith('legacy_')) {
+          const colName = type === 'Mice' ? 'Mouses' : (type === 'Keyboards' ? 'KeyBoards' : (type === 'MousePads' ? 'MousePads' : ''));
+          if (!colName) {
+            setSimilarProducts([]);
+            return;
+          }
+          const snap = await getDocs(query(collection(db, colName), limit(5)));
+          const mapped = snap.docs.map(d => ({ ...mapLegacyDoc(d, type), id: `legacy_${d.id}` }))
+            .filter(prod => prod.id !== currentProduct.id);
+          setSimilarProducts(mapped);
+          return;
+        }
+
+        // Capitalized 'Products' source: fetch from that collection and filter by normalized type
+        if (currentProduct._source === 'Products') {
+          const snap = await getDocs(query(collection(db, 'Products'), limit(12)));
+          const normalized = snap.docs.map(d => mapLegacyDoc(d))
+            .filter(p => normalizeType(p.type) === type && p.id !== currentProduct.id)
+            .slice(0, 5);
+          setSimilarProducts(normalized);
+          return;
+        }
       } catch (error) {
         console.error("Error fetching similar products:", error);
       } finally {
@@ -145,19 +265,27 @@ function ProductView() {
   };
 
   /**
-   * Formats price with Indian currency format
-   * @param {number} price - Price to format
-   * @returns {string} Formatted price string
+   * Formats price with Indian currency-style grouping. Safe for undefined/null.
+   * @param {number|string|undefined|null} price - Price to format
+   * @returns {string} Formatted price string without the ₹ symbol
    */
   const formatPrice = (price) => {
-    const priceStr = price.toString();
-    const [integerPart, decimalPart] = priceStr.split('.');
-
-    const lastThreeDigits = integerPart.slice(-3);
-    const otherDigits = integerPart.slice(0, -3);
-    const formattedInteger = otherDigits.replace(/\B(?=(\d{2})+(?!\d))/g, ",") + (otherDigits ? "," : "") + lastThreeDigits;
-
-    return decimalPart ? `${formattedInteger}.${decimalPart}` : formattedInteger;
+    if (price === undefined || price === null) return '0';
+    const num = typeof price === 'string' ? parseFloat(price) : price;
+    if (Number.isNaN(num)) return '0';
+    try {
+      // Use Intl for en-IN grouping without currency symbol
+      return new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 }).format(num);
+    } catch {
+      // Fallback manual formatting
+      const fixed = Number(num).toFixed(2);
+      const [integerPart, decimalPart] = fixed.split('.');
+      const lastThree = integerPart.slice(-3);
+      const other = integerPart.slice(0, -3);
+      const grouped = (other ? other.replace(/\B(?=(\d{2})+(?!\d))/g, ',') + ',' : '') + lastThree;
+      // Trim trailing .00
+      return decimalPart === '00' ? grouped : `${grouped}.${decimalPart}`;
+    }
   };
 
   /**
@@ -200,6 +328,72 @@ function ProductView() {
     }
     return null;
   };
+
+  // Load compare product when user selects one
+  useEffect(() => {
+    const loadCompare = async () => {
+      if (!selectedCompareId) {
+        setCompareProduct(null);
+        return;
+      }
+      // Try from similar list first
+      const fromSimilar = similarProducts.find(p => p.id === selectedCompareId);
+      if (fromSimilar) {
+        setCompareProduct(fromSimilar);
+        return;
+      }
+      // Fallback: fetch by ID from products, Products, then legacy
+      try {
+        const snap = await getDoc(doc(db, 'products', selectedCompareId));
+        if (snap.exists()) {
+          setCompareProduct({ id: snap.id, ...snap.data() });
+          return;
+        }
+      } catch {}
+      try {
+        const alt = await getDoc(doc(db, 'Products', selectedCompareId));
+        if (alt.exists()) {
+          const d = alt.data() || {};
+          setCompareProduct({
+            id: alt.id,
+            name: d.Name || d.name || '',
+            description: d.Description || d.description || '',
+            brand: d.Brand || d.brand || '',
+            price: d.Cost !== undefined ? parseFloat(d.Cost) : (d.price !== undefined ? parseFloat(d.price) : 0),
+            image: d.thumbnail || d.image || '',
+            stock: d.stock !== undefined ? parseInt(d.stock, 10) : 10,
+            mrp: d.MRP !== undefined ? parseFloat(d.MRP) : (d.mrp !== undefined ? parseFloat(d.mrp) : null),
+            type: d.type || d.category || ''
+          });
+          return;
+        }
+      } catch {}
+      // Legacy fetch try all
+      const legacyCols = ['Mouses','KeyBoards','MousePads'];
+      for (const col of legacyCols) {
+        try {
+          const l = await getDoc(doc(db, col, selectedCompareId.replace('legacy_','')));
+          if (l.exists()) {
+            const d = l.data() || {};
+            setCompareProduct({
+              id: `legacy_${l.id}`,
+              name: d.Name || d.name || '',
+              description: d.Description || d.description || '',
+              brand: d.Brand || d.brand || '',
+              price: d.Cost !== undefined ? parseFloat(d.Cost) : (d.price !== undefined ? parseFloat(d.price) : 0),
+              image: d.thumbnail || d.image || '',
+              stock: d.stock !== undefined ? parseInt(d.stock, 10) : 10,
+              mrp: d.MRP !== undefined ? parseFloat(d.MRP) : (d.mrp !== undefined ? parseFloat(d.mrp) : null),
+              type: d.type || d.category || ''
+            });
+            return;
+          }
+        } catch {}
+      }
+      setCompareProduct(null);
+    };
+    loadCompare();
+  }, [selectedCompareId, similarProducts]);
 
   if (loading) {
     return (
@@ -277,36 +471,21 @@ function ProductView() {
               <div className="lg:w-1/2 p-4">
                 <div className="border rounded-lg overflow-hidden">
                   <img
-                    src={activeImage}
+                    src={activeImage || product.image}
                     alt={product.name}
                     className="w-full h-full object-contain"
                   />
                 </div>
                 <div className="flex mt-4 space-x-4 overflow-x-auto pb-2">
-                  {product.image && (
+                  {images.map((url, idx) => (
                     <img
-                      src={product.image}
-                      alt="Thumbnail 1"
-                      onClick={() => handleImageClick(product.image)}
-                      className={`w-20 h-20 object-cover rounded-lg cursor-pointer border ${activeImage === product.image ? 'border-blue-500' : 'border-gray-300'}`}
+                      key={`${url}-${idx}`}
+                      src={url}
+                      alt={`Thumbnail ${idx + 1}`}
+                      onClick={() => handleImageClick(url)}
+                      className={`w-20 h-20 object-cover rounded-lg cursor-pointer border ${activeImage === url ? 'border-blue-500' : 'border-gray-300'}`}
                     />
-                  )}
-                  {product.image2 && (
-                    <img
-                      src={product.image2}
-                      alt="Thumbnail 2"
-                      onClick={() => handleImageClick(product.image2)}
-                      className={`w-20 h-20 object-cover rounded-lg cursor-pointer border ${activeImage === product.image2 ? 'border-blue-500' : 'border-gray-300'}`}
-                    />
-                  )}
-                  {product.image3 && (
-                    <img
-                      src={product.image3}
-                      alt="Thumbnail 3"
-                      onClick={() => handleImageClick(product.image3)}
-                      className={`w-20 h-20 object-cover rounded-lg cursor-pointer border ${activeImage === product.image3 ? 'border-blue-500' : 'border-gray-300'}`}
-                    />
-                  )}
+                  ))}
                 </div>
               </div>
 
@@ -560,6 +739,77 @@ function ProductView() {
             </div>
           </div>
           
+          {/* Compare Section */}
+          <div className="bg-white shadow-xl rounded-lg overflow-hidden my-8 p-6">
+            <div className="flex items-center mb-4">
+              <Package2 className="mr-3 text-blue-600" size={22} />
+              <h2 className="text-xl font-bold text-gray-900">Compare with another product</h2>
+            </div>
+            <div className="flex flex-col md:flex-row md:items-center gap-3 mb-6">
+              <label className="text-black font-medium">Select product:</label>
+              <select
+                className="border border-gray-300 rounded-lg px-3 py-2 w-full md:w-80 bg-white text-black"
+                value={selectedCompareId}
+                onChange={(e) => setSelectedCompareId(e.target.value)}
+              >
+                <option value="">-- Choose from similar products --</option>
+                {similarProducts.map(sp => (
+                  <option key={sp.id} value={sp.id}>{sp.name}</option>
+                ))}
+              </select>
+            </div>
+            {compareProduct && (
+              <div className="overflow-x-auto">
+                <table className="min-w-full border border-gray-200 rounded-lg">
+                  <thead className="bg-gray-50">
+                    <tr>
+                      <th className="text-left px-4 py-3 text-sm font-semibold text-gray-900">Spec</th>
+                      <th className="text-left px-4 py-3 text-sm font-semibold text-gray-900">{product.name}</th>
+                      <th className="text-left px-4 py-3 text-sm font-semibold text-gray-900">{compareProduct.name}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-200">
+                    <tr>
+                      <td className="px-4 py-3 text-gray-800">Brand</td>
+                      <td className="px-4 py-3 text-gray-900">{product.brand || '-'}</td>
+                      <td className="px-4 py-3 text-gray-900">{compareProduct.brand || '-'}</td>
+                    </tr>
+                    <tr>
+                      <td className="px-4 py-3 text-gray-800">Type</td>
+                      <td className="px-4 py-3 text-gray-900">{product.type || '-'}</td>
+                      <td className="px-4 py-3 text-gray-900">{compareProduct.type || '-'}</td>
+                    </tr>
+                    <tr>
+                      <td className="px-4 py-3 text-gray-800">Price</td>
+                      <td className="px-4 py-3 text-gray-900">₹{formatPrice(product.price)}</td>
+                      <td className="px-4 py-3 text-gray-900">₹{formatPrice(compareProduct.price)}</td>
+                    </tr>
+                    <tr>
+                      <td className="px-4 py-3 text-gray-800">MRP</td>
+                      <td className="px-4 py-3 text-gray-900">{product.mrp ? `₹${formatPrice(product.mrp)}` : '-'}</td>
+                      <td className="px-4 py-3 text-gray-900">{compareProduct.mrp ? `₹${formatPrice(compareProduct.mrp)}` : '-'}</td>
+                    </tr>
+                    <tr>
+                      <td className="px-4 py-3 text-gray-800">Discount</td>
+                      <td className="px-4 py-3 text-gray-900">{product.mrp && product.mrp > product.price ? `${Math.round((product.mrp - product.price) / product.mrp * 100)}%` : '-'}</td>
+                      <td className="px-4 py-3 text-gray-900">{compareProduct.mrp && compareProduct.mrp > compareProduct.price ? `${Math.round((compareProduct.mrp - compareProduct.price) / compareProduct.mrp * 100)}%` : '-'}</td>
+                    </tr>
+                    <tr>
+                      <td className="px-4 py-3 text-gray-800">Stock</td>
+                      <td className="px-4 py-3 text-gray-900">{product.stock ?? '-'}</td>
+                      <td className="px-4 py-3 text-gray-900">{compareProduct.stock ?? '-'}</td>
+                    </tr>
+                    <tr>
+                      <td className="px-4 py-3 text-gray-800 align-top">Description</td>
+                      <td className="px-4 py-3 text-sm text-gray-900">{product.description || '-'}</td>
+                      <td className="px-4 py-3 text-sm text-gray-900">{compareProduct.description || '-'}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
           {/* Product Reviews Section */}
           <div className="bg-white shadow-xl rounded-lg overflow-hidden my-8 p-6">
             <div className="flex items-center mb-6">

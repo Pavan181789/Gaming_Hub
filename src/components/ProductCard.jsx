@@ -203,18 +203,18 @@ const ProductCard = memo(function ProductCard({
         />
         
         {/* Action buttons overlay */}
-        <div className="absolute inset-0 bg-black/0 group-hover:bg-black/10 transition-colors flex items-center justify-center opacity-0 group-hover:opacity-100">
+        <div className="absolute inset-0 bg-black/0 group-hover:bg-black/20 transition-colors flex items-center justify-center opacity-0 group-hover:opacity-100">
           <div className="flex space-x-2">
             <button
               onClick={handleViewDetails}
-              className="bg-white text-gray-800 p-2 rounded-full hover:bg-gray-100 transition-all transform -translate-y-2 group-hover:translate-y-0"
+              className="bg-neutral-900/90 text-gray-100 p-2 rounded-full hover:bg-neutral-800 transition-all transform -translate-y-2 group-hover:translate-y-0 ring-1 ring-neutral-700"
             >
               <Eye size={18} />
             </button>
             
             <button
               onClick={handleAddToCart}
-              className="bg-white text-gray-800 p-2 rounded-full hover:bg-gray-100 transition-all transform -translate-y-2 group-hover:translate-y-0"
+              className="bg-accent-500 text-white p-2 rounded-full hover:bg-accent-600 transition-all transform -translate-y-2 group-hover:translate-y-0 shadow"
             >
               <ShoppingCart size={18} />
             </button>
@@ -226,17 +226,17 @@ const ProductCard = memo(function ProductCard({
         {/* Badges: New, Sale, Out of Stock */}
         <div className="absolute top-2 left-2 flex flex-col space-y-1">
           {product?.isNew && (
-            <span className="px-2 py-1 bg-green-500 text-white text-xs font-medium rounded">New</span>
+            <span className="px-2 py-1 bg-accent-600 text-white text-[10px] font-semibold rounded-full">New</span>
           )}
           
           {product?.originalPrice && product.originalPrice > product.price && (
-            <span className="px-2 py-1 bg-red-500 text-white text-xs font-medium rounded">
+            <span className="px-2 py-1 bg-red-600 text-white text-[10px] font-semibold rounded-full">
               Sale
             </span>
           )}
           
           {!product?.stock && (
-            <span className="px-2 py-1 bg-gray-700 text-white text-xs font-medium rounded">
+            <span className="px-2 py-1 bg-neutral-700 text-white text-[10px] font-semibold rounded-full">
               Out of Stock
             </span>
           )}
@@ -281,16 +281,16 @@ const ProductCard = memo(function ProductCard({
         whileHover="hover"
         className="
           relative
-          bg-white
+          bg-neutral-900
           rounded-2xl
           overflow-hidden
           transform
           transition-all
           duration-300
-          hover:shadow-2xl
+          hover:shadow-2xl hover:shadow-black/30
           group
           border
-          border-gray-100
+          border-neutral-800
           flex
           flex-col
           h-full
@@ -301,7 +301,7 @@ const ProductCard = memo(function ProductCard({
         {/* Discount Badge */}
         {product?.mrp && product.mrp > product.price && (
           <div className="absolute top-3 left-3 z-10">
-            <div className="bg-red-500 text-white text-xs px-2 py-1 rounded-full font-bold shadow-sm">
+            <div className="bg-red-600 text-white text-xs px-2 py-1 rounded-full font-bold shadow-sm">
               {calculateDiscount(product.mrp, product.price)}% OFF
             </div>
           </div>
@@ -310,7 +310,7 @@ const ProductCard = memo(function ProductCard({
         {/* New Product Badge */}
         {product?.isNew && (
           <div className="absolute top-3 right-3 z-10">
-            <div className="bg-blue-500 text-white text-xs px-2 py-1 rounded-full font-bold shadow-sm">
+            <div className="bg-accent-500 text-white text-xs px-2 py-1 rounded-full font-bold shadow-sm">
               NEW
             </div>
           </div>
@@ -324,28 +324,28 @@ const ProductCard = memo(function ProductCard({
           {/* Product Brand */}
           {product?.brand && (
             <div className="mb-1">
-              <span className="text-xs font-medium text-gray-500 uppercase tracking-wider">
+              <span className="text-xs font-medium text-gray-400 uppercase tracking-wider">
                 {product.brand}
               </span>
             </div>
           )}
           
           {/* Product Name */}
-          <h3 className="text-lg font-semibold text-gray-800 mb-1 line-clamp-2">{product?.name}</h3>
+          <h3 className="text-lg font-semibold text-white mb-1 line-clamp-2">{product?.name}</h3>
           
           {/* Product Rating */}
           {renderRatingStars()}
           
           {/* Product Description (truncated) */}
           {product?.description && (
-            <p className="text-sm text-gray-600 mb-3 line-clamp-3 flex-grow">
+            <p className="text-sm text-gray-400 mb-3 line-clamp-3 flex-grow">
               {product.description}
             </p>
           )}
           
           {/* Price Information */}
           <div className="flex items-baseline mb-3">
-            <span className="text-lg font-bold text-blue-600">
+            <span className="text-lg font-bold text-accent-400">
               {formatPrice(product?.price)}
             </span>
             {product?.mrp && product.mrp > product.price && (
@@ -358,12 +358,12 @@ const ProductCard = memo(function ProductCard({
           {/* Stock Status */}
           <div className="mb-3">
             {product?.stock && product.stock > 0 ? (
-              <span className="inline-flex items-center text-xs font-medium text-green-600">
+              <span className="inline-flex items-center text-xs font-medium text-green-400">
                 <span className="w-1.5 h-1.5 rounded-full bg-green-500 mr-1.5"></span>
                 In Stock
               </span>
             ) : (
-              <span className="inline-flex items-center text-xs font-medium text-red-600">
+              <span className="inline-flex items-center text-xs font-medium text-red-400">
                 <span className="w-1.5 h-1.5 rounded-full bg-red-500 mr-1.5"></span>
                 Out of Stock
               </span>
@@ -374,7 +374,7 @@ const ProductCard = memo(function ProductCard({
           <div className="flex mt-auto space-x-2">
             <button
               onClick={handleViewDetails}
-              className="flex-1 bg-gray-100 text-gray-800 hover:bg-gray-200 transition-colors font-medium rounded-lg py-2 px-4 flex items-center justify-center"
+              className="flex-1 bg-neutral-800 text-gray-100 hover:bg-neutral-700 transition-colors font-medium rounded-lg py-2 px-4 flex items-center justify-center ring-1 ring-neutral-700"
             >
               <Eye size={16} className="mr-1.5" />
               View
@@ -385,8 +385,8 @@ const ProductCard = memo(function ProductCard({
               disabled={isAddingToCart || !product?.stock || product.stock <= 0}
               className={`flex-1 ${
                 isAddingToCart || !product?.stock || product.stock <= 0 
-                  ? 'bg-gray-300 cursor-not-allowed' 
-                  : 'bg-blue-600 hover:bg-blue-700'
+                  ? 'bg-neutral-700 cursor-not-allowed' 
+                  : 'bg-accent-500 hover:bg-accent-600'
               } text-white transition-colors font-medium rounded-lg py-2 px-4 flex items-center justify-center`}
             >
               {isAddingToCart ? (

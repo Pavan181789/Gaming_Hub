@@ -6,7 +6,6 @@ import { Link } from "react-router-dom";
 import { m } from "framer-motion"; 
 import { useDispatch } from "react-redux";
 import { addToCart } from "../redux/cartSlice";
-import DynamicBanner from "../components/DynamicBanner";
 import { useContentLoader } from "../hooks/useContentLoader";
 
 /**
@@ -24,6 +23,10 @@ import { useContentLoader } from "../hooks/useContentLoader";
  * @returns {JSX.Element} The Home page component
  */
 function Home() {
+  // Clickable image banner (replace with your image URL and destination link)
+  const IMAGE_URL = 'https://assets2.razerzone.com/images/pnx.assets/198bd6c583f423643ccb236d0ee4a747/razer-bundles-homepage-mobile2x.webp';
+  // If you want the exact image you referenced, share the direct image URL and I will replace this.
+  const BANNER_LINK = '/products'; // replace with '/store/razer-bundles' if you add that route, or any external URL
   const [products, setProducts] = useState([]);
   const [isLoadingFresh, setIsLoadingFresh] = useState(false);
   const dispatch = useDispatch();
@@ -53,22 +56,83 @@ function Home() {
         
         const productsCol = collection(db, "products");
         const productSnapshot = await getDocs(productsCol);
-        const productList = productSnapshot.docs.map((doc) => {
-          const data = doc.data();
-          return {
-            id: doc.id,
-            ...data,
-            // Ensure stock is a number, defaulting to 0 if undefined or not a number
-            stock: data.stock !== undefined ? parseInt(data.stock, 10) : 0,
-            // Ensure price is a number, defaulting to 0 if undefined or not a number
-            price: data.price !== undefined ? parseFloat(data.price) : 0,
-            // Also ensure mrp is a number if it exists
-            mrp: data.mrp !== undefined ? parseFloat(data.mrp) : null
-          };
-        });
 
-        const filteredProducts = productList.filter(product => product.showOnHome);
-        setProducts(filteredProducts);
+        const normalizeType = (t) => {
+          const s = (t || '').toString().trim().toLowerCase();
+          if (s === 'mouses' || s === 'mouse') return 'Mice';
+          if (s === 'mice') return 'Mice';
+          if (s === 'keyboard' || s === 'keyboards') return 'Keyboards';
+          if (s === 'mousepad' || s === 'mousepads') return 'MousePads';
+          return t || '';
+        };
+
+        const mapLegacyDoc = (docSnap, typeOverride = '') => {
+          const d = docSnap.data() || {};
+          return {
+            id: `legacy_${docSnap.id}`,
+            name: d.Name || d.name || '',
+            description: d.Description || d.description || '',
+            brand: d.Brand || d.brand || '',
+            price: d.Cost !== undefined ? parseFloat(d.Cost) : (d.price !== undefined ? parseFloat(d.price) : 0),
+            image: d.thumbnail || d.image || '',
+            stock: d.stock !== undefined ? parseInt(d.stock, 10) : 10,
+            mrp: d.MRP !== undefined ? parseFloat(d.MRP) : (d.mrp !== undefined ? parseFloat(d.mrp) : null),
+            type: normalizeType(d.category || typeOverride)
+          };
+        };
+
+        let productList = [];
+        if (productSnapshot && productSnapshot.docs && productSnapshot.docs.length > 0) {
+          productList = productSnapshot.docs.map((doc) => {
+            const data = doc.data() || {};
+            return {
+              id: doc.id,
+              name: data.name || data.Name || '',
+              description: data.description || data.Description || '',
+              brand: data.brand || data.Brand || '',
+              price: data.price !== undefined ? parseFloat(data.price) : (data.Cost !== undefined ? parseFloat(data.Cost) : 0),
+              image: data.image || data.thumbnail || '',
+              stock: data.stock !== undefined ? parseInt(data.stock, 10) : 10,
+              mrp: data.mrp !== undefined ? parseFloat(data.mrp) : (data.MRP !== undefined ? parseFloat(data.MRP) : null),
+              type: normalizeType(data.type || data.category)
+            };
+          });
+        } else {
+          console.warn('No docs in products collection. Falling back to legacy collections');
+          const results = [];
+          // Try capitalized 'Products' first (common mistake)
+          try {
+            const altSnap = await getDocs(collection(db, 'Products'));
+            if (altSnap && altSnap.docs && altSnap.docs.length > 0) {
+              results.push(...altSnap.docs.map((d) => mapLegacyDoc(d)));
+            }
+          } catch (e) {
+            console.warn('Failed to read capitalized collection "Products"; will continue to legacy collections', e);
+          }
+
+          if (results.length === 0) {
+            const collectionsToFetch = [
+              { name: 'Mouses', type: 'Mice' },
+              { name: 'KeyBoards', type: 'Keyboards' },
+              { name: 'MousePads', type: 'MousePads' }
+            ];
+
+            for (const col of collectionsToFetch) {
+              try {
+                const snap = await getDocs(collection(db, col.name));
+                if (snap && snap.docs) {
+                  results.push(...snap.docs.map((d) => mapLegacyDoc(d, col.type)));
+                }
+              } catch (e) {
+                console.error(`Failed to fetch legacy collection ${col.name}:`, e);
+              }
+            }
+          }
+          productList = results;
+        }
+
+        // Show all products on Home as per requirements
+        setProducts(productList);
         console.log('✅ Fresh products data loaded');
         
       } catch (error) {
@@ -112,20 +176,55 @@ function Home() {
       initial={{ opacity: 0, y: 50 }} 
       animate={{ opacity: 1, y: 0 }} 
       transition={{ duration: 0.6, ease: "easeInOut" }} 
-      className="container mx-auto px-4 py-8 bg-gray-50 min-h-screen"
+      className="container mx-auto px-4 py-8 bg-neutral-950 min-h-screen text-neutral-100"
     >
-      {/* Dynamic Banner Component - now uses preloaded data */}
-      <DynamicBanner />
+      {/* Clickable Image Banner (replaces video) */}
+      <section className="relative w-full h-60 md:h-[48rem] overflow-hidden rounded-2xl mb-8">
+        <Link to={BANNER_LINK} aria-label="Shop Now banner">
+          <img
+            src={IMAGE_URL}
+            alt="Promotional banner"
+            className="absolute inset-0 w-full h-full object-cover object-bottom"
+            loading="eager"
+          />
+          <div className="absolute inset-0 bg-black/30" />
+          <div className="relative z-10 h-80 md:h-[28rem] flex flex-col items-center justify-center text-center px-4 translate-y-3 md:translate-y-6">
+            <div className="px-4 py-3 rounded-xl bg-black/35 backdrop-blur-sm inline-block">
+              <h1 className="text-4xl md:text-6xl font-extrabold tracking-tight text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)]">
+                Welcome to PixelCrafts
+              </h1>
+              <p className="mt-2 text-base md:text-xl text-gray-100 drop-shadow-[0_1px_4px_rgba(0,0,0,0.6)]">
+                Premium gear for Mouses, Keyboards, MousePads
+              </p>
+            </div>
+            <div className="mt-4">
+              <span className="inline-block bg-accent-500 hover:bg-accent-600 text-white px-6 py-3 rounded-lg font-semibold text-base md:text-lg transition-colors shadow-lg">
+                Shop Now
+              </span>
+            </div>
+          </div>
+        </Link>
+      </section>
 
-      {/* Featured Products Section */}
+      {/* Category Bar */}
+      <div className="mb-6">
+        <div className="flex flex-wrap justify-center gap-3">
+          <Link to="/products" className="px-4 py-2 rounded-full bg-neutral-800 text-gray-100 hover:bg-neutral-700 transition">All</Link>
+          <Link to="/products?type=Keyboards" className="px-4 py-2 rounded-full bg-neutral-800 text-gray-100 hover:bg-neutral-700 transition">Keyboards</Link>
+          <Link to="/products?type=Mice" className="px-4 py-2 rounded-full bg-neutral-800 text-gray-100 hover:bg-neutral-700 transition">Mouses</Link>
+          <Link to="/products?type=MousePads" className="px-4 py-2 rounded-full bg-neutral-800 text-gray-100 hover:bg-neutral-700 transition">MousePads</Link>
+        </div>
+      </div>
+
+      {/* All Products Section */}
       <div className="mb-8">
         <m.h2
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.2 }}
-          className="text-3xl font-bold text-gray-800 mb-6 text-center"
+          className="text-3xl font-bold text-white mb-6 text-center"
         >
-          Featured Products
+          All Products
         </m.h2>
         
         {/* Loading state for fresh data fetch */}
@@ -173,10 +272,10 @@ function Home() {
             animate={{ opacity: 1 }}
             className="text-center py-12"
           >
-            <div className="text-gray-500 text-lg mb-4">
+            <div className="text-gray-400 text-lg mb-4">
               🛍️ No featured products available at the moment
             </div>
-            <Link to="/products" className="text-blue-600 hover:text-blue-800 font-medium">
+            <Link to="/products" className="text-accent-400 hover:text-accent-300 font-medium">
               Browse all products →
             </Link>
           </m.div>
@@ -191,7 +290,7 @@ function Home() {
         className="block md:hidden mt-12 mb-6 text-center"
       >
         <Link to="/products">
-          <button className="animate-pulse bg-gradient-to-r from-blue-600 to-purple-600 text-white py-4 px-8 rounded-full shadow-lg transform transition duration-500 hover:scale-105 hover:shadow-xl font-semibold">
+          <button className="animate-pulse bg-gradient-to-r from-accent-600 to-accent-400 text-white py-4 px-8 rounded-full shadow-lg transform transition duration-500 hover:scale-105 hover:shadow-xl font-semibold">
             ✨ Explore Our Complete Collection ✨
           </button>
         </Link>

@@ -47,7 +47,7 @@ const Footer = () => {
       variants={containerVariants}
       initial="hidden"
       animate={inView ? "visible" : "hidden"}
-      className="bg-gradient-to-b from-gray-800 to-gray-900 text-white py-12 hidden md:block"
+      className="bg-black text-white py-12 hidden md:block"
     >
       <div className="container mx-auto px-4">
         <m.div 
@@ -60,7 +60,7 @@ const Footer = () => {
               className="text-2xl font-bold mb-4"
               whileHover={{ scale: 1.05 }}
             >
-              KamiKoto
+              PixelCrafts
             </m.h3>
             <m.p 
               className="text-gray-400"
@@ -133,7 +133,7 @@ const Footer = () => {
               variants={itemVariants}
             >
               <p className="text-sm">
-                DISCLAIMER: This website is not a commercial enterprise. KamiKoto is a fictitious entity created solely for educational and skill development purposes. No real products are sold, and no actual transactions occur herein. Any resemblance to real businesses, products, or services is purely coincidental.
+                DISCLAIMER: This website is not a commercial enterprise. PixelCrafts is a fictitious entity created solely for educational and skill development purposes. No real products are sold, and no actual transactions occur herein. Any resemblance to real businesses, products, or services is purely coincidental.
               </p>
              
             </m.div>
@@ -145,27 +145,7 @@ const Footer = () => {
           variants={itemVariants}
           className="pt-8 mt-8 border-t border-gray-700 text-center text-gray-400"
         >
-          <p>© {new Date().getFullYear()} KamiKoto. No rights reserved.</p>
-          <m.div 
-            className="mt-4 text-sm"
-            variants={itemVariants}
-          >
-            <span>Made with </span>
-            <m.span
-              animate={{
-                scale: [1, 1.2, 1],
-                color: ['#fff', '#ff6b6b', '#fff']
-              }}
-              transition={{
-                duration: 2,
-                repeat: Infinity,
-                repeatType: "reverse"
-              }}
-            >
-              ❤️ 
-            </m.span>
-            <span> by <a href="https://harshbanker.com" target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:text-blue-300 transition-colors">Harsh Banker</a></span>
-          </m.div>
+          <p>© {new Date().getFullYear()} PixelCrafts. No rights reserved.</p>
         </m.div>
       </div>
     </m.footer>

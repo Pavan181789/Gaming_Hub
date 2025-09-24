@@ -88,6 +88,7 @@ function UnifiedCheckout() {
   const [paymentMethod, setPaymentMethod] = useState('Card');
   const [card, setCard] = useState({ number: '', cvv: '', expiry: '', type: 'RuPay' });
   const [upi, setUpi] = useState('');
+  const [netbankingBank, setNetbankingBank] = useState('');
   const [processingPayment, setProcessingPayment] = useState(false);
   const [orderComplete] = useState(false);
   const [savePaymentInfo, setSavePaymentInfo] = useState(true);
@@ -102,29 +103,88 @@ function UnifiedCheckout() {
   const { executeRecaptcha } = useGoogleReCaptcha();
   const couponInputRef = useRef(null);
   
-  // Fetch products for cart
+  // Fetch products for cart (support unified, capitalized, and legacy collections)
   useEffect(() => {
     const fetchProducts = async () => {
       try {
-        const productsCol = collection(db, "products");
-        const productSnapshot = await getDocs(productsCol);
-        const productList = productSnapshot.docs.map(doc => {
-          const data = doc.data();
-          return {
-            id: doc.id,
-            ...data,
-            // Ensure price is a number
-            price: data.price !== undefined ? parseFloat(data.price) : 0,
-            // Ensure mrp is a number if it exists
-            mrp: data.mrp !== undefined ? parseFloat(data.mrp) : null,
-            // Ensure stock is a number
-            stock: data.stock !== undefined ? parseInt(data.stock, 10) : 0
+        // Helper to normalize legacy docs
+        const mapLegacyDoc = (snap, typeOverride = '') => {
+          const d = snap.data() || {};
+          const normalizeType = (t) => {
+            const s = (t || '').toString().trim().toLowerCase();
+            if (s === 'mouses' || s === 'mouse' || s === 'mice') return 'Mice';
+            if (s === 'keyboard' || s === 'keyboards') return 'Keyboards';
+            if (s === 'mousepad' || s === 'mousepads') return 'MousePads';
+            return t || '';
           };
-        });
-        setProducts(productList);
+          return {
+            id: snap.id,
+            name: d.Name || d.name || '',
+            description: d.Description || d.description || '',
+            brand: d.Brand || d.brand || '',
+            price: d.Cost !== undefined ? parseFloat(d.Cost) : (d.price !== undefined ? parseFloat(d.price) : 0),
+            image: d.thumbnail || d.image || '',
+            stock: d.stock !== undefined ? parseInt(d.stock, 10) : 10,
+            mrp: d.MRP !== undefined ? parseFloat(d.MRP) : (d.mrp !== undefined ? parseFloat(d.mrp) : null),
+            type: normalizeType(d.type || d.category || typeOverride)
+          };
+        };
+
+        let list = [];
+        // 1) lowercase 'products'
+        try {
+          const pSnap = await getDocs(collection(db, 'products'));
+          if (pSnap && pSnap.docs && pSnap.docs.length > 0) {
+            list = pSnap.docs.map(doc => {
+              const data = doc.data() || {};
+              return {
+                id: doc.id,
+                name: data.name || data.Name || '',
+                description: data.description || data.Description || '',
+                brand: data.brand || data.Brand || '',
+                price: data.price !== undefined ? parseFloat(data.price) : (data.Cost !== undefined ? parseFloat(data.Cost) : 0),
+                image: data.image || data.thumbnail || '',
+                stock: data.stock !== undefined ? parseInt(data.stock, 10) : 10,
+                mrp: data.mrp !== undefined ? parseFloat(data.mrp) : (data.MRP !== undefined ? parseFloat(data.MRP) : null),
+                type: data.type || data.category || ''
+              };
+            });
+          }
+        } catch {}
+
+        // 2) capitalized 'Products'
+        try {
+          const altSnap = await getDocs(collection(db, 'Products'));
+          if (altSnap && altSnap.docs) {
+            const altList = altSnap.docs.map(d => mapLegacyDoc(d));
+            const byId = new Map(list.map(p => [p.id, p]));
+            altList.forEach(p => byId.set(p.id, p));
+            list = Array.from(byId.values());
+          }
+        } catch {}
+
+        // 3) legacy collections
+        const legacyCols = [
+          { name: 'Mouses', type: 'Mice' },
+          { name: 'KeyBoards', type: 'Keyboards' },
+          { name: 'MousePads', type: 'MousePads' }
+        ];
+        for (const col of legacyCols) {
+          try {
+            const snap = await getDocs(collection(db, col.name));
+            if (snap && snap.docs) {
+              const mapped = snap.docs.map(d => mapLegacyDoc(d, col.type));
+              const byId = new Map(list.map(p => [p.id, p]));
+              mapped.forEach(p => byId.set(p.id, p));
+              list = Array.from(byId.values());
+            }
+          } catch {}
+        }
+
+        setProducts(list);
         setLoading(false);
       } catch (error) {
-        console.error("Error fetching products:", error);
+        console.error('Error fetching products for checkout:', error);
         setLoading(false);
       }
     };
@@ -207,9 +267,12 @@ function UnifiedCheckout() {
     logEnvironmentVars();
   }, []);
   
-  // Cart details with product info
+  // Cart details with product info (support legacy_ ids by normalizing)
   const cartDetails = cartItems.map(item => {
-    const product = products.find(p => p.id === item.productId);
+    const plainId = (item.productId || '').startsWith('legacy_')
+      ? item.productId.replace('legacy_', '')
+      : item.productId;
+    const product = products.find(p => p.id === item.productId || p.id === plainId);
     return product ? { ...item, product } : null;
   }).filter(Boolean);
   
@@ -423,6 +486,15 @@ function UnifiedCheckout() {
             } else {
               paymentMethods.push(upiData);
             }
+          } else if (paymentMethod === 'Netbanking') {
+            const existingNetbankingIndex = paymentMethods.findIndex(m => m.netbankingBank);
+            const netbankingData = { netbankingBank };
+            
+            if (existingNetbankingIndex >= 0) {
+              paymentMethods[existingNetbankingIndex] = netbankingData;
+            } else {
+              paymentMethods.push(netbankingData);
+            }
           }
           
           await updateDoc(userRef, { paymentMethods });
@@ -598,22 +670,25 @@ function UnifiedCheckout() {
         },
         payment: {
           method: paymentMethod,
+          status: paymentMethod === 'COD' ? 'Pending' : 'Paid',
           details: paymentMethod === 'Card' ? {
             cardType: card.type,
             lastFour: card.number.slice(-4),
-          } : {
-            upiId: upi.split('@')[0] + '@xxxx' // Mask UPI ID for security
-          }
+          } : paymentMethod === 'UPI' ? {
+            upiId: upi ? (upi.split('@')[0] + '@xxxx') : '' // Mask UPI ID for security
+          } : paymentMethod === 'Netbanking' ? {
+            bank: netbankingBank
+          } : { }
         },
         subtotal,
         tax,
         importDuty,
         discount: discountAmount,
         totalAmount: total + importDuty,
-        status: "Placed",
+        status: paymentMethod === 'COD' ? "Placed - COD" : "Placed",
         statusHistory: [
           {
-            status: "Placed",
+            status: paymentMethod === 'COD' ? "Placed - COD" : "Placed",
             timestamp: new Date().toISOString(),
             note: "Order placed successfully"
           }
@@ -728,9 +803,17 @@ function UnifiedCheckout() {
   
   // Check if shipping and payment sections are complete
   const isShippingComplete = areAllRequiredFieldsFilled();
-  const isPaymentComplete = paymentMethod === 'Card' 
-    ? Boolean(card.number && card.cvv && card.expiry) 
-    : Boolean(upi);
+  const isPaymentComplete = (
+    paymentMethod === 'Card'
+      ? Boolean(card.number && card.cvv && card.expiry)
+      : paymentMethod === 'UPI'
+        ? Boolean(upi)
+        : paymentMethod === 'Netbanking'
+          ? Boolean(netbankingBank)
+          : paymentMethod === 'COD'
+            ? true
+            : false
+  );
   
   /**
    * Move to next step in checkout
@@ -773,6 +856,13 @@ function UnifiedCheckout() {
           toast.error("Please enter a valid UPI ID");
           return;
         }
+      } else if (paymentMethod === 'Netbanking') {
+        if (!netbankingBank.trim()) {
+          toast.error("Please enter/select your bank for Netbanking");
+          return;
+        }
+      } else if (paymentMethod === 'COD') {
+        // No extra validation required for COD
       }
       
       // Process the order
@@ -1019,7 +1109,7 @@ function UnifiedCheckout() {
                           <div className="bg-green-50 p-4 rounded-lg border border-green-100">
                             <div className="flex items-center justify-between">
                               <div className="flex items-center">
-                                <Tag className="h-5 w-5 text-green-600 mr-2" />
+                                <Tag className="mr-2" size={16} />
                                 <div>
                                   <p className="font-medium text-gray-800">{appliedCoupon.code}</p>
                                   <p className="text-sm text-green-600">
@@ -1297,7 +1387,7 @@ function UnifiedCheckout() {
                         {/* Standard Shipping Option */}
                         <label className={`block border rounded-md p-4 cursor-pointer 
                           ${shippingMethod === 'standard' 
-                            ? 'border-blue-500 bg-blue-50' 
+                            ? 'border-blue-600 bg-blue-50' 
                             : 'border-gray-200 hover:border-gray-300'}`}
                         >
                           <div className="flex items-start">
@@ -1324,7 +1414,7 @@ function UnifiedCheckout() {
                         {/* Express Shipping Option */}
                         <label className={`block border rounded-md p-4 cursor-pointer 
                           ${shippingMethod === 'express' 
-                            ? 'border-blue-500 bg-blue-50' 
+                            ? 'border-blue-600 bg-blue-50' 
                             : 'border-gray-200 hover:border-gray-300'}`}
                         >
                           <div className="flex items-start">
@@ -1416,6 +1506,34 @@ function UnifiedCheckout() {
                               <span>UPI</span>
                             </div>
                           </button>
+                          <button
+                            type="button"
+                            onClick={() => setPaymentMethod('Netbanking')}
+                            className={`flex-1 py-3 px-4 border rounded-lg text-center transition ${
+                              paymentMethod === 'Netbanking'
+                                ? 'border-blue-600 bg-blue-50 text-blue-600'
+                                : 'border-gray-300 text-gray-700'
+                            }`}
+                          >
+                            <div className="flex justify-center items-center">
+                              <CreditCard className="mr-2" size={18} />
+                              <span>Netbanking</span>
+                            </div>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setPaymentMethod('COD')}
+                            className={`flex-1 py-3 px-4 border rounded-lg text-center transition ${
+                              paymentMethod === 'COD'
+                                ? 'border-blue-600 bg-blue-50 text-blue-600'
+                                : 'border-gray-300 text-gray-700'
+                            }`}
+                          >
+                            <div className="flex justify-center items-center">
+                              <Truck className="mr-2" size={18} />
+                              <span>Cash on Delivery</span>
+                            </div>
+                          </button>
                         </div>
                         
                         {paymentMethod === 'Card' ? (
@@ -1491,7 +1609,7 @@ function UnifiedCheckout() {
                               </label>
                             </div>
                           </div>
-                        ) : (
+                        ) : paymentMethod === 'UPI' ? (
                           <div>
                             <label className="block text-sm font-medium text-gray-700 mb-1">UPI ID*</label>
                             <input
@@ -1512,9 +1630,26 @@ function UnifiedCheckout() {
                                   onChange={() => setSavePaymentInfo(!savePaymentInfo)}
                                   className="h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300 rounded"
                                 />
-                                <span className="ml-2 text-sm text-gray-600">Save UPI ID for future purchases</span>
+                                <span className="ml-2 text-sm text-gray-600">Save UPI for future purchases</span>
                               </label>
                             </div>
+                          </div>
+                        ) : paymentMethod === 'Netbanking' ? (
+                          <div>
+                            <label className="block text-sm font-medium text-gray-700 mb-1">Bank Name*</label>
+                            <input
+                              type="text"
+                              value={netbankingBank}
+                              onChange={(e) => setNetbankingBank(e.target.value)}
+                              className="w-full p-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                              placeholder="e.g., SBI, HDFC, ICICI"
+                              required
+                            />
+                            <p className="mt-2 text-sm text-gray-500">We'll redirect you to your bank in a real integration.</p>
+                          </div>
+                        ) : (
+                          <div className="p-4 bg-blue-50 border border-blue-100 rounded-lg text-blue-800">
+                            Cash on Delivery selected. You will pay when the package is delivered.
                           </div>
                         )}
                       </div>

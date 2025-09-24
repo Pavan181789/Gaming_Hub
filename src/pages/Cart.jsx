@@ -29,36 +29,80 @@ function Cart() {
      */
     const fetchProducts = async () => {
       try {
-        const productsCol = collection(db, "products");
-        const productSnapshot = await getDocs(productsCol);
-        const productList = productSnapshot.docs.map(doc => {
-          const data = doc.data();
+        const mapLegacyDoc = (snap, typeOverride = '') => {
+          const d = snap.data() || {};
           return {
-            id: doc.id,
-            ...data,
-            // Ensure price is a number
-            price: data.price !== undefined ? parseFloat(data.price) : 0,
-            // Ensure mrp is a number if it exists
-            mrp: data.mrp !== undefined ? parseFloat(data.mrp) : null,
-            // Ensure stock is a number
-            stock: data.stock !== undefined ? parseInt(data.stock, 10) : 0
+            id: snap.id,
+            name: d.Name || d.name || '',
+            description: d.Description || d.description || '',
+            brand: d.Brand || d.brand || '',
+            price: d.Cost !== undefined ? parseFloat(d.Cost) : (d.price !== undefined ? parseFloat(d.price) : 0),
+            image: d.thumbnail || d.image || '',
+            stock: d.stock !== undefined ? parseInt(d.stock, 10) : 10,
+            mrp: d.MRP !== undefined ? parseFloat(d.MRP) : (d.mrp !== undefined ? parseFloat(d.mrp) : null),
+            type: (d.type || d.category || typeOverride || '').toString()
           };
-        });
-        
-        // Set all products for cart items
-        setProducts(productList);
-        
-        // Filter popular products (those shown on home page)
-        const homeProducts = productList.filter(product => product.showOnHome);
-        setPopularProducts(homeProducts);
-        
+        };
+
+        // 1) Try lowercase 'products'
+        const pSnap = await getDocs(collection(db, 'products'));
+        let list = [];
+        if (pSnap && pSnap.docs && pSnap.docs.length > 0) {
+          list = pSnap.docs.map(doc => {
+            const data = doc.data() || {};
+            return {
+              id: doc.id,
+              name: data.name || data.Name || '',
+              description: data.description || data.Description || '',
+              brand: data.brand || data.Brand || '',
+              price: data.price !== undefined ? parseFloat(data.price) : (data.Cost !== undefined ? parseFloat(data.Cost) : 0),
+              image: data.image || data.thumbnail || '',
+              stock: data.stock !== undefined ? parseInt(data.stock, 10) : 10,
+              mrp: data.mrp !== undefined ? parseFloat(data.mrp) : (data.MRP !== undefined ? parseFloat(data.MRP) : null),
+              type: (data.type || data.category || '').toString()
+            };
+          });
+        }
+
+        // 2) Merge capitalized 'Products'
+        try {
+          const altSnap = await getDocs(collection(db, 'Products'));
+          if (altSnap && altSnap.docs) {
+            const altList = altSnap.docs.map(d => mapLegacyDoc(d));
+            const byId = new Map(list.map(p => [p.id, p]));
+            altList.forEach(p => byId.set(p.id, p));
+            list = Array.from(byId.values());
+          }
+        } catch {}
+
+        // 3) Merge legacy collections
+        const legacyCols = [
+          { name: 'Mouses', type: 'Mice' },
+          { name: 'KeyBoards', type: 'Keyboards' },
+          { name: 'MousePads', type: 'MousePads' }
+        ];
+        for (const col of legacyCols) {
+          try {
+            const snap = await getDocs(collection(db, col.name));
+            if (snap && snap.docs) {
+              const mapped = snap.docs.map(d => mapLegacyDoc(d, col.type));
+              const byId = new Map(list.map(p => [p.id, p]));
+              mapped.forEach(p => byId.set(p.id, p));
+              list = Array.from(byId.values());
+            }
+          } catch {}
+        }
+
+        setProducts(list);
+        // Popular products fallback: just pick first few
+        setPopularProducts(list.slice(0, 8));
         setLoading(false);
       } catch (error) {
-        console.error("Error fetching products:", error);
+        console.error('Error fetching products:', error);
         setLoading(false);
       }
     };
-    
+
     fetchProducts();
   }, []);
 
@@ -175,7 +219,7 @@ function Cart() {
                         <div className="flex items-center border border-gray-300 rounded-lg overflow-hidden">
                           <button 
                             onClick={() => handleQuantityChange(item.productId, Math.max(1, item.quantity - 1))}
-                            className="p-2 bg-gray-50 hover:bg-gray-100 transition-colors"
+                            className="p-2 bg-gray-50 hover:bg-gray-100 transition-colors text-gray-700"
                             aria-label="Decrease quantity"
                           >
                             <Minus size={16} />
@@ -184,12 +228,12 @@ function Cart() {
                             type="number" 
                             value={item.quantity}
                             onChange={(e) => handleQuantityChange(item.productId, parseInt(e.target.value) || 1)}
-                            className="w-12 p-1 text-center border-x border-gray-300 focus:outline-none"
+                            className="w-12 p-1 text-center border-x border-gray-300 focus:outline-none text-black bg-white"
                             min="1"
                           />
                           <button 
                             onClick={() => handleQuantityChange(item.productId, item.quantity + 1)}
-                            className="p-2 bg-gray-50 hover:bg-gray-100 transition-colors"
+                            className="p-2 bg-gray-50 hover:bg-gray-100 transition-colors text-gray-700"
                             aria-label="Increase quantity"
                           >
                             <Plus size={16} />

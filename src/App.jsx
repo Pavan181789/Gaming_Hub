@@ -4,33 +4,27 @@ import Navbar from "./components/Navbar";
 import { ToastContainer } from "react-toastify";
 import Footer from "./components/Footer";
 import Home from "./pages/Home";
-import AboutUs from "./pages/AboutUs";
-import ContactUs from "./pages/ContactUs";
-import PrivacyPolicy from "./pages/PrivacyPolicy";
-import TermsOfService from "./pages/TermsOfService";
 import ProductView from "./pages/ProductView";
 import Cart from "./pages/Cart";
 import SignIn from "./pages/SignIn";
 import SignUp from "./pages/SignUp";
-import MyAccount from "./pages/Profile";
 import UnifiedCheckout from "./pages/Checkout/UnifiedCheckout";
 import Products from "./pages/Products";
-import Wishlist from "./pages/Wishlist";
+import Mice from "./pages/Mice";
 import LoadingScreen from "./components/LoadingScreen";
 import ScrollToTop from "./components/ScrollToTop";
-import ProtectedRoute from "./components/ProtectedRoute";
-import AnnouncementStrip from "./components/AnnouncementStrip";
-import { auth } from "./firebase/config";
+import { auth, db } from "./firebase/config";
 import { onAuthStateChanged } from "firebase/auth";
-import { useDispatch } from "react-redux";
+import { useDispatch, useSelector } from "react-redux";
 import { setUser, clearUser } from "./redux/userSlice";
+import { setCartItems } from "./redux/cartSlice";
 import { useContentLoader } from "./hooks/useContentLoader";
 import "react-toastify/dist/ReactToastify.css";
 import PasswordReset from './pages/PasswordReset'; 
 import OrderSummary from './pages/OrderSummary';
-import { GoogleReCaptchaProvider } from 'react-google-recaptcha-v3';
 import { HelmetProvider } from 'react-helmet-async';
 import { LazyMotion, domAnimation } from "framer-motion";
+import { doc, getDoc, setDoc } from 'firebase/firestore';
 
 /**
  * Main application component with routing and providers setup
@@ -41,6 +35,7 @@ import { LazyMotion, domAnimation } from "framer-motion";
  */
 function App() {
   const dispatch = useDispatch();
+  const cartItems = useSelector(state => state.cart.items);
   
   // Use the comprehensive content loader hook
   const {
@@ -72,6 +67,31 @@ function App() {
     return botPatterns.some(pattern => userAgent.indexOf(pattern) !== -1);
   };
 
+  // Load cart from Firestore for authenticated users
+  const loadCartFromFirestore = async (uid) => {
+    try {
+      const cartDocRef = doc(db, 'users', uid, 'meta', 'cart');
+      const cartDoc = await getDoc(cartDocRef);
+      if (cartDoc.exists()) {
+        const data = cartDoc.data();
+        const items = Array.isArray(data.items) ? data.items : [];
+        dispatch(setCartItems(items));
+      }
+    } catch (e) {
+      console.warn('Failed to load cart:', e);
+    }
+  };
+
+  // Save cart to Firestore for authenticated users
+  const saveCartToFirestore = async (uid, items) => {
+    try {
+      const cartDocRef = doc(db, 'users', uid, 'meta', 'cart');
+      await setDoc(cartDocRef, { items }, { merge: true });
+    } catch (e) {
+      console.warn('Failed to save cart:', e);
+    }
+  };
+
   // Handle authentication state changes
   useEffect(() => {
     // Skip loading screen for search engine bots and social media crawlers
@@ -81,12 +101,14 @@ function App() {
     }
     
     // Set up authentication state listener
-    const unsubscribe = onAuthStateChanged(auth, (user) => {
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
       if (user) {
         const { uid, email } = user; 
-        dispatch(setUser({ uid, email })); 
+        dispatch(setUser({ uid, email }));
+        await loadCartFromFirestore(uid);
       } else {
-        dispatch(clearUser()); 
+        dispatch(clearUser());
+        dispatch(setCartItems([]));
       }
       
       // Mark authentication as loaded after a brief delay for smooth UX
@@ -97,6 +119,14 @@ function App() {
     
     return unsubscribe;
   }, [dispatch, markAuthLoaded]);
+
+  // Persist cart changes for logged-in users
+  useEffect(() => {
+    const currentUser = auth.currentUser;
+    if (currentUser) {
+      saveCartToFirestore(currentUser.uid, cartItems);
+    }
+  }, [cartItems]);
 
   // Emergency loading completion for development/testing
   useEffect(() => {
@@ -130,18 +160,6 @@ function App() {
   return (
     <LazyMotion features={domAnimation}>
       <HelmetProvider>
-        <GoogleReCaptchaProvider
-          reCaptchaKey="6LdQtjcrAAAAAB-gw9QaVLt8zIUTcvWAjCmlVwDs"
-          scriptProps={{
-            async: true, // Async load to improve page load time
-            defer: true,
-            appendTo: 'head',
-          }}
-          language="en"
-          useRecaptchaNet={true} // Use recaptcha.net instead of google.com (helps in certain countries)
-          useEnterprise={false} // Set to true if using enterprise version
-          scriptLoadingTimeout={10000} // 10 seconds timeout (adjust as needed)
-        >
           <Router>
             <ScrollToTop />
             <ToastContainer
@@ -162,53 +180,28 @@ function App() {
 
             <div className="flex flex-col min-h-screen">
               <Navbar />
-              <AnnouncementStrip />
-
               <main className="flex-grow">
                 <Routes>
                   <Route path="/" element={<Home />} />
                   <Route path="/products" element={<Products />} />
+                  <Route path="/mice" element={<Mice />} />
                   <Route path="/product/:id" element={<ProductView />} />
                   <Route path="/cart" element={<Cart />} />
                   <Route path="/signin" element={<SignIn />} />
                   <Route path="/signup" element={<SignUp />} />
                   <Route path="/password-reset" element={<PasswordReset />} />
-                  
-                  {/* My Account routes */}
-                  <Route path="/my-account" element={
-                    <ProtectedRoute>
-                      <MyAccount />
-                    </ProtectedRoute>
-                  } />
-                  <Route path="/my-account/:section" element={
-                    <ProtectedRoute>
-                      <MyAccount />
-                    </ProtectedRoute>
-                  } />
-                  
-                  <Route path="/wishlist" element={
-                    <ProtectedRoute>
-                      <Wishlist />
-                    </ProtectedRoute>
-                  } />
                   <Route path="/checkout" element={<UnifiedCheckout />} />
                   
                   {/* Post-checkout order summary page - displays order confirmation */}
                   {/* Accessible after successful payment with orderId and paymentId query parameters */}
                   <Route path="/summary" element={<OrderSummary />} />
-                  
-                  <Route path="/about" element={<AboutUs />} />
-                  <Route path="/contact" element={<ContactUs />} />
-                  <Route path="/privacy-policy" element={<PrivacyPolicy />} />
-                  <Route path="/terms-of-service" element={<TermsOfService />} />
                 </Routes>
               </main>
               <Footer />
             </div>
           </Router>
-        </GoogleReCaptchaProvider>
-      </HelmetProvider>
-    </LazyMotion>
+        </HelmetProvider>
+      </LazyMotion>
   );
 }
 
